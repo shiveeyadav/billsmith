@@ -21,8 +21,9 @@ with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path='/usr/bin/google-chrome')
     pg = page(b, 1280, 900)
     # ---- home, pricing, features, legal ----
-    pg.goto(U + '/'); pg.wait_for_selector('.hero h1'); ok('get paid' in pg.inner_text('h1') and pg.locator('.stamp').count() == 1, 'home: hero with the PAID stamp'); time.sleep(1.8)
-    ok(pg.evaluate("getComputedStyle(document.querySelector('.stamp')).opacity") > '0.5', 'stamp lands'); pg.screenshot(path='/tmp/bs-home.png', full_page=True); noscroll(pg, 1280, 'home')
+    pg.goto(U + '/'); pg.wait_for_selector('.hero h1'); ok('chasing' in pg.inner_text('h1') and pg.locator('#job').count() == 1, 'home: hero and live demo'); pg.locator('#try').scroll_into_view_if_needed(); time.sleep(3.5)
+    ok(pg.locator('#sheet tbody tr').count() >= 5 and '£1,920.00' in pg.inner_text('#sheet'), 'demo types an example and builds the invoice: ' + pg.inner_text('#sheet')[-60:].replace('\n',' '))
+    pg.fill('#job', '3 hours of design at £45, a £120 logo and 500 flyers at 8p each'); ok('£354.00' in pg.inner_text('#sheet'), 'demo parses hours, a fixed price and pence: ' + pg.inner_text('#sheet').replace('\n',' ')[-80:]); pg.screenshot(path='/tmp/bs-home.png', full_page=True); noscroll(pg, 1280, 'home')
     for p, t in [('/pricing', '£19'), ('/features', 'Recurring invoices'), ('/privacy', 'UK GDPR'), ('/terms', 'Plans and payment')]:
         pg.goto(U + p); pg.wait_for_selector('main h1'); ok(t in pg.inner_text('main'), 'page ' + p)
     # ---- register (Google button shows) ----
@@ -72,7 +73,7 @@ with sync_playwright() as pw:
     pg.click('#dup'); pg.wait_for_selector('.ed'); ok('Edit INV-0002' in pg.inner_text('.head'), 'duplicate opens the copy'); pg.click('#save'); pg.wait_for_selector('.paper'); ok('draft' in pg.inner_text('.head .pill').lower(), 'copy is a draft')
     pg.click('#del'); pg.click('#yes'); pg.wait_for_selector('#list'); pg.wait_for_selector('#list .tbl'); ok(pg.locator('#list tbody tr').count() == 1, 'draft deleted, back to list')
     pg.click('#list tbody tr'); pg.wait_for_selector('#cn'); pg.click('#cn'); pg.wait_for_selector('.ed'); ok(pg.input_value('#ref') == 'INV-0001' and pg.locator('#lines tr').count() == 3, 'credit note prefilled from invoice')
-    pg.fill('#lines tr:nth-child(1) .pr', '100'); pg.click('#lines tr:nth-child(3) .x'); pg.click('#lines tr:nth-child(2) .x'); pg.click('#save'); pg.wait_for_selector('.paper'); ok('CN-0001' in pg.inner_text('.head') and 'CREDIT NOTE' in pg.inner_text('.paper'), 'credit note made')
+    pg.fill('#lines tr:nth-child(1) .pr', '100'); pg.click('#lines tr:nth-child(3) .x'); pg.click('#lines tr:nth-child(2) .x'); pg.click('#save'); pg.wait_for_selector('.paper'); ok('CN-0001' in pg.inner_text('.head') and 'Credit note' in pg.inner_text('.paper'), 'credit note made')
     # ---- quote: create, send, client accepts with signature, convert to deposit invoice ----
     pg.goto(U + '/app/quotes/new'); pg.wait_for_selector('#cli'); pg.select_option('#cli', label='Lumen Bakery'); pg.fill('#lines tr:nth-child(1) .ds', 'Website build'); pg.fill('#lines tr:nth-child(1) .pr', '3000')
     pg.click('#savesend'); pg.wait_for_selector('#sf'); pg.click('#sf .gold'); wait_toast(pg, 'Sent'); pg.wait_for_selector('.paper'); qlink = pg.input_value('#lk'); ok('/q/' in qlink and 'Q-0001' in pg.inner_text('.head'), 'quote sent')
@@ -96,7 +97,8 @@ with sync_playwright() as pw:
     pg.goto(U + '/app/invoices/new'); pg.wait_for_selector('#cli'); pg.select_option('#cli', label='Lumen Bakery'); pg.fill('#lines tr:nth-child(1) .ds', 'Day rate'); ok(pg.input_value('#lines tr:nth-child(1) .pr') == '350.00', 'saved product fills its price')
     pg.fill('#lines tr:nth-child(1) .q', '2'); pg.click('#save'); pg.wait_for_selector('.paper'); ok('£840.00' in pg.inner_text('.paper'), 'invoice from product'); draft_url = pg.url
     # free limit banner: INV-0001, 0003, 0004 used -> 2 left
-    pg.goto(U + '/app'); pg.wait_for_selector('.kpis'); ok('2</b> free invoices left' in pg.inner_html('.banner') or 'free invoice' in pg.inner_text('.banner'), 'free allowance banner')
+    pg.goto(U + '/app'); pg.wait_for_selector('.kpis'); ok('free invoice' in pg.inner_text('.banner'), 'free allowance banner')
+    ok(pg.locator('.ageing span').count() >= 1 and 'Not due yet' in pg.inner_text('.agekey'), 'money owed by age')
     ok('£' in pg.inner_text('.kpis') and pg.locator('.chart rect').count() == 12, 'dashboard KPIs and 12-month chart'); pg.screenshot(path='/tmp/bs-dash.png', full_page=True); noscroll(pg, 1280, 'dashboard')
     # ---- recurring needs Pro: upsell ----
     pg.goto(draft_url); pg.wait_for_selector('#mark'); pg.click('#mark'); wait_toast(pg, 'Marked as sent'); pg.wait_for_selector('#rc'); pg.click('#rc'); pg.wait_for_selector('.modal'); ok('Upgrade to Pro' in pg.inner_text('.modal'), 'recurring shows Pro upsell'); pg.click('.modal [data-close]')
@@ -117,7 +119,7 @@ with sync_playwright() as pw:
     me = pg.evaluate("fetch('/api/me').then(r=>r.json())")['user']['biz']; ok(me['remindDays'] == [5, 0, 7] and me['prefix'] == 'SS-', 'settings saved: reminders and prefix')
     # ---- expenses ----
     pg.goto(U + '/app/expenses'); pg.wait_for_selector('#ne'); pg.click('#ne'); pg.fill('#ef [name=supplier]', 'Adobe'); pg.fill('#ef [name=amount]', '60'); pg.click('#v20'); ok(pg.input_value('#ef [name=vat]') == '10.00', '20% VAT helper'); pg.set_input_files('#rf', png); pg.wait_for_function("document.querySelector('#rs').textContent.includes('ready')")
-    pg.click('#esv'); wait_toast(pg, 'Saved'); pg.wait_for_selector('tr[data-id]'); ok('Adobe' in pg.inner_text('.tbl') and '📎' in pg.inner_text('.tbl'), 'expense with receipt')
+    pg.click('#esv'); wait_toast(pg, 'Saved'); pg.wait_for_selector('tr[data-id]'); ok('Adobe' in pg.inner_text('.tbl') and 'receipt' in pg.inner_text('.tbl'), 'expense with receipt')
     # ---- reports ----
     pg.goto(U + '/app/reports'); pg.wait_for_selector('.vatgrid'); t = pg.inner_text('.main'); ok('Box 1' in t and 'Box 5' in t and '£10.00' in t, 'reports: VAT boxes with reclaimable VAT')
     pg.click('#pre button:nth-child(4)'); pg.wait_for_selector('.vatgrid'); pg.select_option('#bs', 'cash'); pg.wait_for_function("location.search.includes('cash')"); pg.wait_for_selector('.vatgrid'); ok('Received' in pg.inner_text('.kpis'), 'cash basis')
@@ -127,14 +129,14 @@ with sync_playwright() as pw:
     pg.goto(U + '/app/settings'); pg.wait_for_selector('#tf'); pg.fill('#tf [name=email]', 'mo@studio.uk'); pg.click('#tf button'); pg.wait_for_selector('.modal'); ok('Business plan' in pg.inner_text('.modal'), 'team shows Business upsell'); pg.click('.modal [data-close]')
     # ---- account: change name, log out, log in, forgot ----
     pg.fill('#af [name=name]', 'Priya S'); pg.click('#af .row button:last-child'); wait_toast(pg, 'Saved')
-    pg.click('#lo'); pg.wait_for_selector('.hero'); pg.goto(U + '/login'); pg.fill('[name=email]', 'priya@studio.uk'); pg.fill('[name=password]', 'wrongpass'); pg.click('#f button'); pg.wait_for_function("document.querySelector('#er').textContent.length>0"); ok('do not match' in pg.inner_text('#er'), 'wrong password message')
-    pg.fill('[name=password]', 'priyapass1'); pg.click('#f button'); pg.wait_for_selector('.kpis'); ok('Hello, Priya' in pg.inner_text('.head'), 'log in again')
+    pg.click('#wb'); pg.click('#lo'); pg.wait_for_selector('.hero'); pg.goto(U + '/login'); pg.fill('[name=email]', 'priya@studio.uk'); pg.fill('[name=password]', 'wrongpass'); pg.click('#f button'); pg.wait_for_function("document.querySelector('#er').textContent.length>0"); ok('do not match' in pg.inner_text('#er'), 'wrong password message')
+    pg.fill('[name=password]', 'priyapass1'); pg.click('#f button'); pg.wait_for_selector('.kpis'); ok('You are owed' in pg.inner_text('.statement'), 'log in again: overview statement')
     # ---- invoices list filters + search ----
     pg.goto(U + '/app/invoices'); pg.wait_for_selector('#list .tbl'); n_all = pg.locator('#list tbody tr').count(); pg.click('#tabs [data-s=paid]'); pg.wait_for_function("document.querySelectorAll('#list tbody tr').length===1"); ok(True, 'filter: paid'); pg.click('#tabs [data-s=""]')
     pg.fill('#q', 'INV-0003'); pg.wait_for_function("document.querySelectorAll('#list tbody tr').length===1"); ok(n_all >= 3, 'search invoices')
     # ---- phone ----
     ph = page(b, 390, 844, True); ph.goto(U + '/login'); ph.fill('[name=email]', 'priya@studio.uk'); ph.fill('[name=password]', 'priyapass1'); ph.click('#f button'); ph.wait_for_selector('.kpis')
-    ok(ph.is_visible('.tabbar') and not ph.is_visible('.side'), 'phone: bottom tab bar'); noscroll(ph, 390, 'phone dashboard'); ph.screenshot(path='/tmp/bs-phone-dash.png', full_page=True)
+    ok(ph.is_visible('.tabbar') and not ph.is_visible('.appbar nav'), 'phone: bottom tab bar'); noscroll(ph, 390, 'phone dashboard'); ph.screenshot(path='/tmp/bs-phone-dash.png', full_page=True)
     ph.click('.tabbar a.plus'); ph.wait_for_selector('#lines'); noscroll(ph, 390, 'phone editor'); ph.select_option('#cli', label='Lumen Bakery'); ph.fill('#lines tr:nth-child(1) .ds', 'Phone job'); ph.fill('#lines tr:nth-child(1) .pr', '99'); ph.screenshot(path='/tmp/bs-phone-editor.png', full_page=True)
     ph.click('#save'); ph.wait_for_selector('.paper'); noscroll(ph, 390, 'phone invoice view'); ph.screenshot(path='/tmp/bs-phone-view.png', full_page=True); ok('SS-0' in ph.inner_text('.head'), 'phone: invoice made with new prefix')
     for p in ['/app/invoices', '/app/clients', '/app/more', '/app/reports', '/app/settings', '/app/billing', '/app/expenses', '/app/recurring', '/app/items']:

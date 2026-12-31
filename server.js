@@ -28,8 +28,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const outbox = [];
 async function mail(to, subject, title, text, btn, opts = {}) {
   outbox.push({ to, subject, link: btn && btn[1], at: Date.now() }); if (outbox.length > 300) outbox.shift(); if (!RESEND || !to) return false;
-  const brand = opts.brand || 'Billsmith', color = /^#[\da-f]{6}$/i.test(opts.color || '') ? opts.color : '#0e3b2e';
-  const html = `<div style="background:#eef3f0;padding:28px 12px;font-family:Helvetica,Arial,sans-serif"><div style="max-width:520px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;color:#1a2420">
+  const brand = opts.brand || 'Billsmith', color = /^#[\da-f]{6}$/i.test(opts.color || '') ? opts.color : '#2c3b8f';
+  const html = `<div style="background:#f4f5f7;padding:28px 12px;font-family:Helvetica,Arial,sans-serif"><div style="max-width:520px;margin:0 auto;background:#fff;border-radius:14px;overflow:hidden;color:#171b33">
 <div style="height:6px;background:${color}"></div><div style="padding:28px">${opts.logo ? `<img src="${opts.logo}" alt="" style="max-height:44px;max-width:160px;margin-bottom:18px">` : `<div style="font-weight:800;font-size:18px;margin-bottom:18px">${esc(brand)}</div>`}
 <h2 style="margin:0 0 12px;font-size:21px">${esc(title)}</h2><p style="line-height:1.6;color:#3f4a46;white-space:pre-line">${esc(text)}</p>
 ${btn ? `<p style="margin:26px 0 8px"><a href="${btn[1]}" style="background:${color};color:#fff;padding:13px 22px;border-radius:10px;text-decoration:none;font-weight:700;display:inline-block">${esc(btn[0])}</a></p>` : ''}</div></div>
@@ -73,7 +73,7 @@ const err = (code, msg, extra) => Object.assign(new Error(msg), { code, extra })
 // ---------- users, businesses and plans ----------
 function me(req) { const t = cookies(req).bs, s = t && db.sessions[t]; if (!s) return null; const u = db.users[s.email]; if (u) s.at = Date.now(); return u || null; }
 function login(u) { const t = rid(24); db.sessions[t] = { email: u.email, at: Date.now() }; save(); return `bs=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 86400}${PUBLIC_URL.startsWith('https') ? '; Secure' : ''}`; }
-function newBiz(u) { const b = { id: sid(), owner: u.email, created: Date.now(), name: '', address: '', email: u.email, phone: '', vatNo: '', companyNo: '', logo: null, color: '#0e3b2e', currency: 'GBP', vatRate: 20, vatOn: true,
+function newBiz(u) { const b = { id: sid(), owner: u.email, created: Date.now(), name: '', address: '', email: u.email, phone: '', vatNo: '', companyNo: '', logo: null, color: '#2c3b8f', currency: 'GBP', vatRate: 20, vatOn: true,
     terms: 30, prefix: 'INV-', nextNo: 1, qPrefix: 'Q-', nextQ: 1, cPrefix: 'CN-', nextC: 1, bankName: '', sortCode: '', accountNo: '', iban: '', bic: '', footer: '', notes: 'Thank you for your business.', invTerms: '', autoRemind: true,
     remindDays: [3, 0, 7], stripeKey: '', members: [], invites: [], used: null, ai: null, onboarded: false };
   db.biz[b.id] = b; return b; }
@@ -331,16 +331,16 @@ http.createServer(async (req, res) => {
       B.members = B.members.filter(x => x !== e); B.invites = B.invites.filter(x => x !== e); const x = db.users[e]; if (x && x.active === B.id) x.active = x.biz; save(); return send(res, 200, { user: pubUser(u) }); }
     // dashboard
     if (M('GET', '/api/dashboard')) { const docs = Object.values(db.docs).filter(d => d.biz === B.id), cur = B.currency, t0 = today(), m0 = month();
-      let outstanding = 0, overdue = 0, overdueN = 0, paidMonth = 0, invoicedMonth = 0, quotesOpen = 0, quotesOpenN = 0; const months = {};
+      const age = { current: 0, d30: 0, d60: 0, older: 0 }; let outstanding = 0, overdue = 0, overdueN = 0, paidMonth = 0, invoicedMonth = 0, quotesOpen = 0, quotesOpenN = 0; const months = {};
       for (let i = 11; i >= 0; i--) months[C.addMonths(m0 + '-01', -i).slice(0, 7)] = 0;
       for (const d of docs) { if (d.currency !== cur) continue; const st = status(d), t = tot(d);
-        if (d.kind === 'invoice' && ['sent', 'viewed', 'partial', 'overdue'].includes(st)) { outstanding += t.total - paidOf(d); if (st === 'overdue') { overdue += t.total - paidOf(d); overdueN++; } }
+        if (d.kind === 'invoice' && ['sent', 'viewed', 'partial', 'overdue'].includes(st)) { outstanding += t.total - paidOf(d); if (st === 'overdue') { overdue += t.total - paidOf(d); overdueN++; } const late = d.due ? C.daysBetween(d.due, t0) : 0; age[late <= 0 ? 'current' : late <= 30 ? 'd30' : late <= 60 ? 'd60' : 'older'] += t.total - paidOf(d); }
         if (d.kind === 'invoice' && d.status !== 'draft' && d.status !== 'void' && d.date.slice(0, 7) === m0) invoicedMonth += t.total;
         if (d.kind === 'quote' && ['sent', 'viewed'].includes(st)) { quotesOpen += t.total; quotesOpenN++; }
         for (const pm of d.payments || []) { if (pm.date.slice(0, 7) === m0) paidMonth += pm.amount; if (months[pm.date.slice(0, 7)] !== undefined) months[pm.date.slice(0, 7)] += pm.amount; } }
       const recent = docs.flatMap(d => (d.events || []).slice(-4).map(e => ({ ...e, doc: d.id, kind: d.kind, number: d.number }))).sort((a, b) => b.at - a.at).slice(0, 12);
       const due = docs.filter(d => d.kind === 'invoice' && ['sent', 'viewed', 'partial', 'overdue'].includes(status(d))).sort((a, b) => (a.due || '').localeCompare(b.due || '')).slice(0, 6).map(d => view(d));
-      return send(res, 200, { currency: cur, outstanding, overdue, overdueN, paidMonth, invoicedMonth, quotesOpen, quotesOpenN, months: Object.entries(months).map(([month, total]) => ({ month, total })), recent, due, counts: { invoices: docs.filter(d => d.kind === 'invoice').length, clients: Object.values(db.clients).filter(c => c.biz === B.id).length }, today: t0 }); }
+      return send(res, 200, { currency: cur, age, outstanding, overdue, overdueN, paidMonth, invoicedMonth, quotesOpen, quotesOpenN, months: Object.entries(months).map(([month, total]) => ({ month, total })), recent, due, counts: { invoices: docs.filter(d => d.kind === 'invoice').length, clients: Object.values(db.clients).filter(c => c.biz === B.id).length }, today: t0 }); }
     // clients
     if (M('GET', '/api/clients')) { const list = Object.values(db.clients).filter(c => c.biz === B.id).sort((a, b) => a.name.localeCompare(b.name)).map(c => { const ds = Object.values(db.docs).filter(d => d.client === c.id && d.kind === 'invoice' && d.status !== 'draft' && d.status !== 'void');
         return { ...c, owed: ds.reduce((a, d) => a + Math.max(0, tot(d).total - paidOf(d)), 0), billed: ds.reduce((a, d) => a + tot(d).total, 0), count: ds.length }; }); return send(res, 200, { clients: list }); }
