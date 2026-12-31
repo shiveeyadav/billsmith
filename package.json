@@ -1,0 +1,9 @@
+{
+  "name": "billsmith",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Invoices, quotes and payments for small businesses and freelancers.",
+  "scripts": { "start": "node server.js", "test": "bash tools/run.sh" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "pdf-lib": "1.17.1" }
+}

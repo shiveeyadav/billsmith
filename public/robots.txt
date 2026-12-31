@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /app
+Disallow: /i/
+Disallow: /q/
+Disallow: /c/
+Disallow: /api/
+Sitemap: https://billsmith.shipvolta.com/sitemap.xml
