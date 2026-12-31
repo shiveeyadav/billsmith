@@ -145,6 +145,13 @@ const clock = (a, d) => a.post('/api/test/clock', { today: d });
   sw = await A.post('/api/test/sweep', { today: '2026-04-16' }); ok((await A.get('/api/docs/' + ri.id)).doc.reminded.includes('due') && !!(await last('sam@northwind.uk', /due today/)), 'on the due date: reminder');
   sw = await A.post('/api/test/sweep', { today: '2026-04-23' }); rd = (await A.get('/api/docs/' + ri.id)).doc; ok(rd.reminded.includes('after') && !!(await last('sam@northwind.uk', /Overdue: invoice .* \(7 days\)/)), '7 days late: reminder', rd.reminded);
   sw = await A.post('/api/test/sweep', { today: '2026-04-30' }); ok(sw.reminders === 0 || !(await A.get('/api/docs/' + ri.id)).doc.events.filter(e => /7 days late/.test(e.text)).length > 1, 'no more reminders after the last one');
+  // late payment fee: added once, when the invoice is 14 days late
+  await A.put('/api/biz', { lateFee: { on: true, type: 'pct', value: 5, after: 14 } });
+  const lf = (await A.post('/api/docs', { kind: 'invoice', client: c1.id, date: '2026-04-02', due: '2026-04-05', lines: [{ desc: 'Work', qty: 1, price: 10000, vat: 0 }] })).doc; await A.post('/api/docs/' + lf.id + '/send', { markOnly: true });
+  await A.post('/api/test/sweep', { today: '2026-04-12' }); ok((await A.get('/api/docs/' + lf.id)).doc.total === 10000, 'no late fee before 14 days');
+  sw = await A.post('/api/test/sweep', { today: '2026-04-19' }); let lfd = (await A.get('/api/docs/' + lf.id)).doc; ok(lfd.total === 10500 && /Late payment fee/.test(lfd.lines[1].desc) && sw.lateFees === 1, 'late fee of 5% added after 14 days', { t: lfd.total, sw });
+  await A.post('/api/test/sweep', { today: '2026-04-30' }); ok((await A.get('/api/docs/' + lf.id)).doc.total === 10500, 'late fee only added once');
+  await A.put('/api/biz', { lateFee: { on: false } });
   // per-invoice off switch
   const ri2 = (await A.post('/api/docs', { kind: 'invoice', client: c1.id, date: '2026-04-30', due: '2026-05-02', remind: false, lines: [{ desc: 'Quiet', qty: 1, price: 100, vat: 0 }] })).doc; await A.post('/api/docs/' + ri2.id + '/send', { markOnly: true });
   await A.post('/api/test/sweep', { today: '2026-05-02' }); ok(!(await A.get('/api/docs/' + ri2.id)).doc.reminded.length, 'reminders can be switched off per invoice');

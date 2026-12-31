@@ -75,7 +75,7 @@ function me(req) { const t = cookies(req).bs, s = t && db.sessions[t]; if (!s) r
 function login(u) { const t = rid(24); db.sessions[t] = { email: u.email, at: Date.now() }; save(); return `bs=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 86400}${PUBLIC_URL.startsWith('https') ? '; Secure' : ''}`; }
 function newBiz(u) { const b = { id: sid(), owner: u.email, created: Date.now(), name: '', address: '', email: u.email, phone: '', vatNo: '', companyNo: '', logo: null, color: '#2c3b8f', currency: 'GBP', vatRate: 20, vatOn: true,
     terms: 30, prefix: 'INV-', nextNo: 1, qPrefix: 'Q-', nextQ: 1, cPrefix: 'CN-', nextC: 1, bankName: '', sortCode: '', accountNo: '', iban: '', bic: '', footer: '', notes: 'Thank you for your business.', invTerms: '', autoRemind: true,
-    remindDays: [3, 0, 7], stripeKey: '', members: [], invites: [], used: null, ai: null, onboarded: false };
+    remindDays: [3, 0, 7], lateFee: { on: false, type: 'pct', value: 5, after: 14 }, stripeKey: '', members: [], invites: [], used: null, ai: null, onboarded: false };
   db.biz[b.id] = b; return b; }
 function makeUser(email, name, pass, extra = {}) { const u = db.users[email] = { email, name, pass: pass ? hashPw(pass) : null, created: Date.now(), plan: 'free', ...extra }; const b = newBiz(u); u.biz = b.id; u.active = b.id;
   // a team invite waiting for this e-mail
@@ -170,6 +170,11 @@ async function sweep(req) { const now = today(), out = { reminders: 0, recurring
       r.next = C.next(r.next, r.every); if (r.end && r.next > r.end) r.active = false; if (r.times && r.count >= r.times) { r.active = false; break; } } save(); }
   for (const d of Object.values(db.docs)) { const b = db.biz[d.biz]; if (!b) continue; const st = status(d);
     if (d.kind === 'quote' && st === 'expired' && !d.expiredNote) { d.expiredNote = true; event(d, 'The quote passed its expiry date'); out.expired++; continue; }
+    // a late payment fee, added once when an invoice is this many days late (Pro), like FreshBooks
+    const LF = b.lateFee; if (d.kind === 'invoice' && st === 'overdue' && LF && LF.on && LF.value > 0 && !d.lateFee && bizRank(b) >= 1 && d.remind !== false && C.daysBetween(d.due, now) >= LF.after) {
+      const owed = tot(d).total - paidOf(d), fee = LF.type === 'fixed' ? Math.round(LF.value) : Math.round(owed * LF.value / 100);
+      if (fee > 0) { d.lines.push({ desc: `Late payment fee (${LF.type === 'fixed' ? C.fmt(fee, d.currency) : LF.value + '%'}, ${LF.after}+ days overdue)`, detail: '', qty: 1, unit: '', price: fee, vat: 0 }); d.lateFee = { amount: fee, at: Date.now() };
+        event(d, `Late payment fee of ${C.fmt(fee, d.currency)} added`); out.lateFees = (out.lateFees || 0) + 1; save(); } }
     if (d.kind !== 'invoice' || !['sent', 'viewed', 'partial', 'overdue'].includes(st) || !d.due || !b.autoRemind || d.remind === false || bizRank(b) < 1) continue;
     const days = C.daysBetween(now, d.due), done = d.reminded = d.reminded || [], [before, , after] = (b.remindDays || [3, 0, 7]).map(Number), sent = d.sentOn || d.date;
     let stage = null, n = 0;
@@ -314,6 +319,7 @@ http.createServer(async (req, res) => {
       if (b.color !== undefined && /^#[\da-f]{6}$/i.test(b.color)) B.color = b.color; if (b.currency !== undefined && CURRENCIES.includes(b.currency)) B.currency = b.currency;
       if (b.vatRate !== undefined) B.vatRate = Math.max(0, Math.min(100, +b.vatRate || 0)); if (b.vatOn !== undefined) B.vatOn = !!b.vatOn; if (b.terms !== undefined) B.terms = Math.max(0, Math.min(365, Math.round(+b.terms || 0)));
       for (const k of ['nextNo', 'nextQ', 'nextC']) if (b[k] !== undefined) B[k] = Math.max(1, Math.min(1e7, Math.round(+b[k] || 1)));
+      if (b.lateFee !== undefined) { const L = b.lateFee || {}; B.lateFee = { on: !!L.on, type: L.type === 'fixed' ? 'fixed' : 'pct', value: Math.max(0, Math.min(L.type === 'fixed' ? 1e7 : 50, +L.value || 0)), after: Math.max(1, Math.min(180, Math.round(+L.after || 14))) }; }
       if (b.autoRemind !== undefined) B.autoRemind = !!b.autoRemind; if (Array.isArray(b.remindDays)) B.remindDays = [0, 1, 2].map(i => Math.max(0, Math.min(90, Math.round(+b.remindDays[i] || 0)))).map((v, i) => i === 2 ? Math.max(1, v) : v);
       if (b.logo !== undefined) { if (b.logo && !(/^data:image\/(png|jpeg);base64,[\w+/=]+$/.test(b.logo) && b.logo.length < 4.2e5)) return send(res, 400, { error: 'The logo must be a PNG or JPG under 300 KB.' }); B.logo = b.logo || null; }
       if (b.stripeKey !== undefined) { if (!owner) return send(res, 403, { error: 'Only the account owner can change payment settings.' }); const k = clean(b.stripeKey, 200);
